@@ -103,6 +103,8 @@ void main() {
         final session = await api.publishWorkoutSession(
           token: 'access-token',
           title: 'Leg day',
+          userTrainingProgramId: 7,
+          programDay: 1,
           entries: const [
             WorkoutSetPayload(
               exerciseName: 'Squat',
@@ -122,6 +124,10 @@ void main() {
           startsWith('multipart/form-data'),
         );
         expect(request.body, contains('Leg day'));
+        expect(request.body, contains('name="user_training_program_id"'));
+        expect(request.body, contains('name="program_day"'));
+        expect(request.body, contains('\r\n\r\n7\r\n'));
+        expect(request.body, contains('\r\n\r\n1\r\n'));
         expect(
           request.body,
           contains(

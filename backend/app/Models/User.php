@@ -29,6 +29,16 @@ class User extends Authenticatable
         return $this->hasMany(WorkoutSession::class);
     }
 
+    public function workoutTemplates(): HasMany
+    {
+        return $this->hasMany(WorkoutTemplate::class);
+    }
+
+    public function trainingPrograms(): HasMany
+    {
+        return $this->hasMany(UserTrainingProgram::class);
+    }
+
     /**
      * Get the attributes that should be cast.
      *

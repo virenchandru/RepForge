@@ -62,8 +62,8 @@ void main() {
       expect(find.text('320 kg'), findsWidgets);
       await tester.scrollUntilVisible(find.text('Upper body'), 300);
       expect(find.text('Upper body'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Heaviest lift'), 300);
-      expect(find.text('Heaviest lift'), findsOneWidget);
+      expect(find.text('Personal records'), findsNothing);
+      expect(find.text('Heaviest lift'), findsNothing);
 
       await tester.ensureVisible(find.text('See all'));
       await tester.tap(find.text('See all'));
@@ -106,7 +106,8 @@ void main() {
       ),
       findsNothing,
     );
-    await tester.scrollUntilVisible(find.text('Start your first workout'), 300);
+    await tester.ensureVisible(find.text('Start your first workout'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Start your first workout'));
     expect(startedWorkout, isTrue);
   });

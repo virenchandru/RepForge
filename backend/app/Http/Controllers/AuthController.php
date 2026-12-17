@@ -69,5 +69,15 @@ class AuthController extends Controller
         ]);
     }
 
-    
+    public function updateProfile(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'min:1', 'max:80'],
+        ]);
+
+        $user = $request->user();
+        $user->update(['name' => trim($validated['name'])]);
+
+        return response()->json(['data' => $user->refresh()]);
+    }
 }

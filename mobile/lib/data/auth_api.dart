@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 
+import '../models/workout_planning.dart';
+
 class AppUser {
   const AppUser({required this.name, required this.email});
 
@@ -118,6 +120,9 @@ class WorkoutSessionRecord {
     required this.photoUrl,
     required this.publishedAt,
     required this.entries,
+    this.workoutTemplateId,
+    this.userTrainingProgramId,
+    this.programDay,
   });
 
   final int id;
@@ -125,6 +130,9 @@ class WorkoutSessionRecord {
   final String? photoUrl;
   final DateTime publishedAt;
   final List<WorkoutSessionEntry> entries;
+  final int? workoutTemplateId;
+  final int? userTrainingProgramId;
+  final int? programDay;
 
   factory WorkoutSessionRecord.fromJson(
     Map<String, dynamic> json, {
@@ -136,6 +144,9 @@ class WorkoutSessionRecord {
       title: json['title'] as String,
       photoUrl: photoUrl,
       publishedAt: DateTime.parse(json['published_at'] as String),
+      workoutTemplateId: json['workout_template_id'] as int?,
+      userTrainingProgramId: json['user_training_program_id'] as int?,
+      programDay: json['program_day'] as int?,
       entries: entries
           .map(
             (entry) =>
@@ -196,7 +207,7 @@ class AuthApi {
       return configuredUrl.replaceFirst(RegExp(r'/+$'), '');
     }
     return !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-        ? 'http://127.0.2.1:8000/api'
+        ? 'http://10.0.2.2:8000/api'
         : 'http://127.0.0.1:8000/api';
   }
 
@@ -272,6 +283,26 @@ class AuthApi {
     return AppUser.fromJson(body);
   }
 
+  Future<AppUser> updateProfile({
+    required String token,
+    required String name,
+  }) async {
+    final response = await _send(
+      () => _client.patch(
+        Uri.parse('$_baseUrl/user'),
+        headers: _jsonHeaders(token),
+        body: jsonEncode({'name': name}),
+      ),
+    );
+    final data = _successData(response, 'profile');
+    if (data is! Map<String, dynamic>) {
+      throw const AuthApiException(
+        'Respons server tidak sesuai. Profil tidak dapat disimpan.',
+      );
+    }
+    return AppUser.fromJson(data);
+  }
+
   Future<void> logout(String token) async {
     final response = await _send(
       () => _client.post(
@@ -338,6 +369,9 @@ class AuthApi {
     required String title,
     required List<WorkoutSetPayload> entries,
     XFile? photo,
+    int? workoutTemplateId,
+    int? userTrainingProgramId,
+    int? programDay,
   }) async {
     final request =
         http.MultipartRequest('POST', Uri.parse('$_baseUrl/workout-sessions'))
@@ -347,6 +381,13 @@ class AuthApi {
           ..fields['entries'] = jsonEncode(
             entries.map((entry) => entry.toJson()).toList(),
           );
+    if (workoutTemplateId != null) {
+      request.fields['workout_template_id'] = '$workoutTemplateId';
+    }
+    if (userTrainingProgramId != null) {
+      request.fields['user_training_program_id'] = '$userTrainingProgramId';
+    }
+    if (programDay != null) request.fields['program_day'] = '$programDay';
 
     if (photo != null) {
       request.files.add(
@@ -415,6 +456,182 @@ class AuthApi {
           ),
         )
         .toList(growable: false);
+  }
+
+  Future<List<WorkoutTemplate>> getWorkoutTemplates({
+    required String token,
+  }) async {
+    final response = await _send(
+      () => _client.get(
+        Uri.parse('$_baseUrl/workout-templates'),
+        headers: {
+          'Accept': 'application/json',
+          'Authorization': _bearerToken(token),
+        },
+      ),
+    );
+    final data = _successData(response, 'template');
+    if (data is! List<dynamic>) {
+      throw const AuthApiException(
+        'Respons server tidak sesuai. Periksa template workout.',
+      );
+    }
+    return data
+        .map((item) => WorkoutTemplate.fromJson(item as Map<String, dynamic>))
+        .toList(growable: false);
+  }
+
+  Future<WorkoutTemplate> saveWorkoutTemplate({
+    required String token,
+    required WorkoutTemplate template,
+  }) async {
+    final isNew = template.id == 0;
+    final response = await _send(
+      () => isNew
+          ? _client.post(
+              Uri.parse('$_baseUrl/workout-templates'),
+              headers: _jsonHeaders(token),
+              body: jsonEncode(template.toJson()),
+            )
+          : _client.put(
+              Uri.parse('$_baseUrl/workout-templates/${template.id}'),
+              headers: _jsonHeaders(token),
+              body: jsonEncode(template.toJson()),
+            ),
+    );
+    final data = _successData(response, 'template');
+    if (data is! Map<String, dynamic>) {
+      throw const AuthApiException(
+        'Respons server tidak sesuai. Template tidak dapat disimpan.',
+      );
+    }
+    return WorkoutTemplate.fromJson(data);
+  }
+
+  Future<WorkoutTemplate> duplicateWorkoutTemplate({
+    required String token,
+    required int templateId,
+  }) async {
+    final response = await _send(
+      () => _client.post(
+        Uri.parse('$_baseUrl/workout-templates/$templateId/duplicate'),
+        headers: _authHeaders(token),
+      ),
+    );
+    final data = _successData(response, 'template');
+    if (data is! Map<String, dynamic>) {
+      throw const AuthApiException(
+        'Respons server tidak sesuai. Template tidak dapat disalin.',
+      );
+    }
+    return WorkoutTemplate.fromJson(data);
+  }
+
+  Future<void> deleteWorkoutTemplate({
+    required String token,
+    required int templateId,
+  }) async {
+    final response = await _send(
+      () => _client.delete(
+        Uri.parse('$_baseUrl/workout-templates/$templateId'),
+        headers: _authHeaders(token),
+      ),
+    );
+    _successData(response, 'template');
+  }
+
+  Future<List<UserTrainingProgram>> getTrainingPrograms({
+    required String token,
+  }) async {
+    final response = await _send(
+      () => _client.get(
+        Uri.parse('$_baseUrl/training-programs'),
+        headers: _authHeaders(token),
+      ),
+    );
+    final data = _successData(response, 'program');
+    if (data is! List<dynamic>) {
+      throw const AuthApiException(
+        'Respons server tidak sesuai. Periksa program latihan.',
+      );
+    }
+    return data
+        .map(
+          (item) => UserTrainingProgram.fromJson(item as Map<String, dynamic>),
+        )
+        .toList(growable: false);
+  }
+
+  Future<UserTrainingProgram> adoptTrainingProgram({
+    required String token,
+    required String programKey,
+    required List<ProgramDay> schedule,
+  }) async {
+    final response = await _send(
+      () => _client.post(
+        Uri.parse('$_baseUrl/training-programs'),
+        headers: _jsonHeaders(token),
+        body: jsonEncode({
+          'program_key': programKey,
+          'schedule': schedule.map((day) => day.toJson()).toList(),
+        }),
+      ),
+    );
+    return _parseProgram(_successData(response, 'program'));
+  }
+
+  Future<UserTrainingProgram> updateTrainingProgram({
+    required String token,
+    required int programId,
+    List<ProgramDay>? schedule,
+    bool? isActive,
+  }) async {
+    final payload = <String, dynamic>{
+      if (schedule != null)
+        'schedule': schedule.map((day) => day.toJson()).toList(),
+    };
+    if (isActive != null) payload['is_active'] = isActive;
+    final response = await _send(
+      () => _client.patch(
+        Uri.parse('$_baseUrl/training-programs/$programId'),
+        headers: _jsonHeaders(token),
+        body: jsonEncode(payload),
+      ),
+    );
+    return _parseProgram(_successData(response, 'program'));
+  }
+
+  UserTrainingProgram _parseProgram(dynamic data) {
+    if (data is! Map<String, dynamic>) {
+      throw const AuthApiException(
+        'Respons server tidak sesuai. Program tidak dapat disimpan.',
+      );
+    }
+    return UserTrainingProgram.fromJson(data);
+  }
+
+  Map<String, String> _authHeaders(String token) => {
+    'Accept': 'application/json',
+    'Authorization': _bearerToken(token),
+  };
+
+  Map<String, String> _jsonHeaders(String token) => {
+    ..._authHeaders(token),
+    'Content-Type': 'application/json',
+  };
+
+  dynamic _successData(http.Response response, String resource) {
+    final body = _decodeBody(response);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw AuthApiException(
+        _errorMessage(body, response.statusCode),
+        statusCode: response.statusCode,
+      );
+    }
+    if (!body.containsKey('data') && resource != 'template') {
+      throw const AuthApiException('Respons server tidak sesuai.');
+    }
+    return body['data'];
   }
 
   Future<PreviousPerformance?> getPreviousPerformance({

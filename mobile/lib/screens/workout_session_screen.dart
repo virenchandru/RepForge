@@ -5,7 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../data/auth_api.dart';
+import '../data/exercise_catalog.dart';
+import '../models/exercise.dart';
+import '../models/workout_achievement.dart';
 import '../models/workout_session.dart';
+import '../widgets/exercise_thumbnail.dart';
+import '../widgets/workout_achievement_dialog.dart';
 import 'exercise_selection_screen.dart';
 import 'publish_workout_screen.dart';
 
@@ -15,6 +20,12 @@ class WorkoutSessionScreen extends StatefulWidget {
     required this.onPublish,
     required this.onWorkoutPublished,
     required this.onLoadPreviousPerformance,
+    required this.loadWorkoutHistory,
+    this.loadExercises = loadExerciseCatalog,
+    this.initialTitle,
+    this.workoutTemplateId,
+    this.userTrainingProgramId,
+    this.programDay,
     super.key,
   });
 
@@ -23,11 +34,20 @@ class WorkoutSessionScreen extends StatefulWidget {
     required String title,
     required List<WorkoutSetPayload> entries,
     XFile? photo,
+    int? workoutTemplateId,
+    int? userTrainingProgramId,
+    int? programDay,
   })
   onPublish;
   final VoidCallback onWorkoutPublished;
   final Future<PreviousPerformance?> Function({required String exerciseName})
   onLoadPreviousPerformance;
+  final Future<List<WorkoutSessionRecord>> Function() loadWorkoutHistory;
+  final Future<List<Exercise>> Function() loadExercises;
+  final String? initialTitle;
+  final int? workoutTemplateId;
+  final int? userTrainingProgramId;
+  final int? programDay;
 
   @override
   State<WorkoutSessionScreen> createState() => _WorkoutSessionScreenState();
@@ -40,10 +60,12 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen>
   final Set<SessionExercise> _loadingPreviousPerformance = {};
   final Map<SessionExercise, PreviousPerformance?> _previousPerformance = {};
   final Map<SessionExercise, String> _previousPerformanceErrors = {};
+  late final Future<List<Exercise>> _exerciseCatalogFuture;
 
   @override
   void initState() {
     super.initState();
+    _exerciseCatalogFuture = widget.loadExercises();
     WidgetsBinding.instance.addObserver(this);
     widget.session.addListener(_loadPreviousForNewExercises);
     _loadPreviousForNewExercises();
@@ -60,6 +82,30 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen>
       _previousPerformance.clear();
       _previousPerformanceErrors.clear();
       _loadPreviousForNewExercises();
+    }
+  }
+
+  Future<void> _notifyWorkoutAchievements(WorkoutSessionRecord workout) async {
+    try {
+      final history = await widget.loadWorkoutHistory();
+      if (!mounted) return;
+      final achievements = detectWorkoutAchievements(
+        workout: workout,
+        history: history,
+      );
+      await showWorkoutAchievementDialog(context, achievements);
+    } on AuthApiException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              'Workout tersimpan, tetapi achievement gagal diperiksa: '
+              '${error.message}',
+            ),
+          ),
+        );
     }
   }
 
@@ -127,115 +173,161 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen>
   Future<void> _addExercise() {
     return Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ExerciseSelectionScreen(session: widget.session),
+        builder: (_) => ExerciseSelectionScreen(
+          session: widget.session,
+          loadExercises: widget.loadExercises,
+        ),
       ),
     );
   }
 
-  Future<void> _endWorkout() async {
-    if (!_formKey.currentState!.validate()) return;
+  Future<void> _confirmRemoveExercise(SessionExercise exercise) async {
+    final shouldRemove = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Remove exercise?'),
+        content: Text(
+          'Remove ${exercise.name} and its sets from this workout?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (shouldRemove == true && mounted) {
+      widget.session.removeExercise(exercise);
+    }
+  }
 
-    final published = await Navigator.of(context).push<bool>(
+  Future<void> _endWorkout() async {
+    if (!_formKey.currentState!.validate()) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Periksa reps dan beban yang belum valid.'),
+          ),
+        );
+      return;
+    }
+
+    final published = await Navigator.of(context).push<WorkoutSessionRecord>(
       MaterialPageRoute(
         builder: (_) => PublishWorkoutScreen(
           session: widget.session,
           onPublish: widget.onPublish,
+          initialTitle: widget.initialTitle,
+          workoutTemplateId: widget.workoutTemplateId,
+          userTrainingProgramId: widget.userTrainingProgramId,
+          programDay: widget.programDay,
         ),
       ),
     );
-    if (published == true && mounted) {
-      widget.session.reset();
-      widget.onWorkoutPublished();
-    }
+    if (published == null || !mounted) return;
+
+    await _notifyWorkoutAchievements(published);
+    if (!mounted) return;
+    widget.session.reset();
+    widget.onWorkoutPublished();
   }
 
   @override
   Widget build(BuildContext context) {
     return SafeArea(
-      child: AnimatedBuilder(
-        animation: widget.session,
-        builder: (context, _) {
-          return Form(
-            key: _formKey,
-            child: CustomScrollView(
-              key: const PageStorageKey<String>('workout-session-scroll'),
-              slivers: [
-                SliverAppBar(pinned: true, title: const Text('Workout')),
-                if (widget.session.isEmpty)
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: _EmptySession(onAddExercise: _addExercise),
-                  )
-                else ...[
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                    sliver: SliverToBoxAdapter(
-                      child: _SessionSummary(session: widget.session),
-                    ),
-                  ),
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                    sliver: SliverList.separated(
-                      itemCount: widget.session.exercises.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 14),
-                      itemBuilder: (context, index) {
-                        final exercise = widget.session.exercises[index];
-                        return _ExerciseCard(
-                          key: ValueKey<int>(exercise.id),
-                          session: widget.session,
-                          exercise: exercise,
-                          previousPerformance: _previousPerformance[exercise],
-                          isLoadingPreviousPerformance:
-                              _loadingPreviousPerformance.contains(exercise),
-                          previousPerformanceError:
-                              _previousPerformanceErrors[exercise],
-                          onRetryPreviousPerformance: () =>
-                              _retryPreviousPerformance(exercise),
-                        );
-                      },
-                    ),
-                  ),
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
-                    sliver: SliverToBoxAdapter(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          OutlinedButton.icon(
-                            onPressed: _addExercise,
-                            icon: const Icon(Icons.add_rounded),
-                            label: const Text('Add Exercise'),
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size.fromHeight(52),
-                              foregroundColor: const Color(0xFF171A17),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          FilledButton.icon(
-                            onPressed: _endWorkout,
-                            icon: const Icon(Icons.flag_rounded),
-                            label: const Text('End Workout'),
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size.fromHeight(52),
-                              backgroundColor: const Color(0xFF171A17),
-                              foregroundColor: Colors.white,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                            ),
-                          ),
-                        ],
+      child: Material(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        child: AnimatedBuilder(
+          animation: widget.session,
+          builder: (context, _) {
+            return Form(
+              key: _formKey,
+              child: CustomScrollView(
+                key: const PageStorageKey<String>('workout-session-scroll'),
+                slivers: [
+                  SliverAppBar(pinned: true, title: const Text('Workout')),
+                  if (widget.session.isEmpty)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: _EmptySession(onAddExercise: _addExercise),
+                    )
+                  else ...[
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                      sliver: SliverToBoxAdapter(
+                        child: _SessionSummary(session: widget.session),
                       ),
                     ),
-                  ),
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                      sliver: SliverList.separated(
+                        itemCount: widget.session.exercises.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 14),
+                        itemBuilder: (context, index) {
+                          final exercise = widget.session.exercises[index];
+                          return _ExerciseCard(
+                            key: ValueKey<int>(exercise.id),
+                            session: widget.session,
+                            exercise: exercise,
+                            exerciseCatalog: _exerciseCatalogFuture,
+                            previousPerformance: _previousPerformance[exercise],
+                            isLoadingPreviousPerformance:
+                                _loadingPreviousPerformance.contains(exercise),
+                            previousPerformanceError:
+                                _previousPerformanceErrors[exercise],
+                            onRetryPreviousPerformance: () =>
+                                _retryPreviousPerformance(exercise),
+                            onRemoveExercise: () =>
+                                _confirmRemoveExercise(exercise),
+                          );
+                        },
+                      ),
+                    ),
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+                      sliver: SliverToBoxAdapter(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: _addExercise,
+                              icon: const Icon(Icons.add_rounded),
+                              label: const Text('Add Exercise'),
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size.fromHeight(52),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            FilledButton.icon(
+                              onPressed: _endWorkout,
+                              icon: const Icon(Icons.flag_rounded),
+                              label: const Text('End Workout'),
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size.fromHeight(52),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
-              ],
-            ),
-          );
-        },
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -248,6 +340,7 @@ class _EmptySession extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(28),
@@ -258,30 +351,30 @@ class _EmptySession extends StatelessWidget {
               width: 76,
               height: 76,
               decoration: BoxDecoration(
-                color: const Color(0xFFEAF3D7),
+                color: colors.primaryContainer,
                 borderRadius: BorderRadius.circular(24),
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.fitness_center_rounded,
                 size: 34,
-                color: Color(0xFF171A17),
+                color: colors.onPrimaryContainer,
               ),
             ),
             const SizedBox(height: 20),
-            const Text(
-              'Your workout starts here',
+            Text(
+              'Workout is empty',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 21,
                 fontWeight: FontWeight.w800,
-                color: Color(0xFF171A17),
+                color: colors.onSurface,
               ),
             ),
             const SizedBox(height: 8),
-            const Text(
-              'Add an exercise to begin your session.',
+            Text(
+              'Add an exercise to continue this workout.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: Color(0xFF777A73), height: 1.45),
+              style: TextStyle(color: colors.onSurfaceVariant, height: 1.45),
             ),
             const SizedBox(height: 22),
             FilledButton.icon(
@@ -290,8 +383,6 @@ class _EmptySession extends StatelessWidget {
               label: const Text('Add Exercise'),
               style: FilledButton.styleFrom(
                 minimumSize: const Size(190, 52),
-                backgroundColor: const Color(0xFF171A17),
-                foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
                 ),
@@ -311,23 +402,24 @@ class _SessionSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     final exerciseCount = session.exercises.length;
     return Container(
       padding: const EdgeInsets.all(17),
       decoration: BoxDecoration(
-        color: const Color(0xFFEAF3D7),
+        color: colors.primaryContainer,
         borderRadius: BorderRadius.circular(18),
       ),
       child: Row(
         children: [
-          const Icon(Icons.bolt_rounded, color: Color(0xFF171A17)),
+          Icon(Icons.bolt_rounded, color: colors.onPrimaryContainer),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
               '$exerciseCount ${exerciseCount == 1 ? 'exercise' : 'exercises'}'
               '  ·  ${session.setCount} sets',
-              style: const TextStyle(
-                color: Color(0xFF171A17),
+              style: TextStyle(
+                color: colors.onPrimaryContainer,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -342,39 +434,68 @@ class _ExerciseCard extends StatelessWidget {
   const _ExerciseCard({
     required this.session,
     required this.exercise,
+    required this.exerciseCatalog,
     required this.previousPerformance,
     required this.isLoadingPreviousPerformance,
     required this.previousPerformanceError,
     required this.onRetryPreviousPerformance,
+    required this.onRemoveExercise,
     super.key,
   });
 
   final WorkoutSession session;
   final SessionExercise exercise;
+  final Future<List<Exercise>> exerciseCatalog;
   final PreviousPerformance? previousPerformance;
   final bool isLoadingPreviousPerformance;
   final String? previousPerformanceError;
   final VoidCallback onRetryPreviousPerformance;
+  final VoidCallback onRemoveExercise;
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.all(17),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: const Color(0xFFEBEBE5)),
+        border: Border.all(color: colors.outlineVariant),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            exercise.name,
-            style: const TextStyle(
-              color: Color(0xFF171A17),
-              fontSize: 18,
-              fontWeight: FontWeight.w800,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    ExerciseThumbnail(
+                      exerciseName: exercise.name,
+                      catalog: exerciseCatalog,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        exercise.name,
+                        style: TextStyle(
+                          color: colors.onSurface,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                key: ValueKey<String>('remove-exercise-${exercise.id}'),
+                tooltip: 'Remove exercise',
+                onPressed: onRemoveExercise,
+                icon: const Icon(Icons.delete_outline_rounded),
+                color: colors.error,
+              ),
+            ],
           ),
           _RestTimerControls(session: session, exercise: exercise),
           _PreviousPerformanceSummary(
@@ -432,14 +553,15 @@ class _SetRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Row(
       children: [
         SizedBox(
           width: 50,
           child: Text(
             '${set.number}',
-            style: const TextStyle(
-              color: Color(0xFF171A17),
+            style: TextStyle(
+              color: colors.onSurface,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -495,9 +617,7 @@ class _SetRow extends StatelessWidget {
             visualDensity: VisualDensity.compact,
             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             onChanged: (value) {
-              if (value != null) {
-                session.setCompleted(exercise, set, value);
-              }
+              if (value != null) session.setCompleted(exercise, set, value);
             },
           ),
         ),
@@ -540,6 +660,7 @@ class _RestTimerControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     final status = exercise.restTimerStatus;
     final isRunning = status == RestTimerStatus.running;
     final isPaused = status == RestTimerStatus.paused;
@@ -571,7 +692,7 @@ class _RestTimerControls extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Material(
-            color: const Color(0xFFEAF3D7),
+            color: colors.primaryContainer,
             borderRadius: BorderRadius.circular(16),
             child: InkWell(
               key: ValueKey<String>('rest-duration-${exercise.id}'),
@@ -587,16 +708,16 @@ class _RestTimerControls extends StatelessWidget {
                     Expanded(
                       child: Text(
                         _formatDuration(exercise.restDuration),
-                        style: const TextStyle(
-                          color: Color(0xFF171A17),
+                        style: TextStyle(
+                          color: colors.onPrimaryContainer,
                           fontSize: 28,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
                     ),
-                    const Icon(
+                    Icon(
                       Icons.edit_rounded,
-                      color: Color(0xFF171A17),
+                      color: colors.onPrimaryContainer,
                       size: 20,
                     ),
                   ],
@@ -612,9 +733,7 @@ class _RestTimerControls extends StatelessWidget {
                   statusText,
                   key: ValueKey<String>('rest-status-${exercise.id}'),
                   style: TextStyle(
-                    color: isRunning
-                        ? const Color(0xFF171A17)
-                        : const Color(0xFF777A73),
+                    color: isRunning ? colors.primary : colors.onSurfaceVariant,
                     fontSize: isRunning || isPaused ? 22 : 13,
                     fontWeight: isRunning || isPaused
                         ? FontWeight.w800
@@ -800,6 +919,7 @@ class _PreviousPerformanceSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     final entries =
         performance?.entries
             .where((entry) => entry.exerciseName == exerciseName)
@@ -810,17 +930,17 @@ class _PreviousPerformanceSummary extends StatelessWidget {
       margin: const EdgeInsets.only(top: 14),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFFF6F5F0),
+        color: colors.surfaceContainerLow,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFEBEBE5)),
+        border: Border.all(color: colors.outlineVariant),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
+          Text(
             'Previous Performance',
             style: TextStyle(
-              color: Color(0xFF171A17),
+              color: colors.onSurface,
               fontSize: 13,
               fontWeight: FontWeight.w800,
             ),
@@ -841,8 +961,8 @@ class _PreviousPerformanceSummary extends StatelessWidget {
                 Expanded(
                   child: Text(
                     error!,
-                    style: const TextStyle(
-                      color: Color(0xFF777A73),
+                    style: TextStyle(
+                      color: colors.onSurfaceVariant,
                       fontSize: 12,
                     ),
                   ),
@@ -857,16 +977,16 @@ class _PreviousPerformanceSummary extends StatelessWidget {
               ],
             )
           else if (entries.isEmpty)
-            const Text(
+            Text(
               'No previous performance',
-              style: TextStyle(color: Color(0xFF777A73), fontSize: 12),
+              style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12),
             )
           else ...[
             Text(
               MaterialLocalizations.of(
                 context,
               ).formatMediumDate(performance!.publishedAt.toLocal()),
-              style: const TextStyle(color: Color(0xFF777A73), fontSize: 12),
+              style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12),
             ),
             const SizedBox(height: 8),
             for (final entry in entries)
@@ -878,8 +998,8 @@ class _PreviousPerformanceSummary extends StatelessWidget {
                       width: 48,
                       child: Text(
                         'Set ${entry.setNumber}',
-                        style: const TextStyle(
-                          color: Color(0xFF171A17),
+                        style: TextStyle(
+                          color: colors.onSurface,
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                         ),
@@ -888,18 +1008,12 @@ class _PreviousPerformanceSummary extends StatelessWidget {
                     Expanded(
                       child: Text(
                         '${entry.reps} reps',
-                        style: const TextStyle(
-                          color: Color(0xFF171A17),
-                          fontSize: 12,
-                        ),
+                        style: TextStyle(color: colors.onSurface, fontSize: 12),
                       ),
                     ),
                     Text(
                       _formatWeight(entry.weightKg),
-                      style: const TextStyle(
-                        color: Color(0xFF171A17),
-                        fontSize: 12,
-                      ),
+                      style: TextStyle(color: colors.onSurface, fontSize: 12),
                     ),
                   ],
                 ),

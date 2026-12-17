@@ -2,10 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../data/auth_api.dart';
 import '../models/profile_photo.dart';
+import '../widgets/fitness_hero_card.dart';
 import '../widgets/profile_photo_avatar.dart';
 import 'workout_history_detail_screen.dart';
-
-const _homeAccent = Color(0xFFE85D2A);
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -78,7 +77,7 @@ class HomeScreenState extends State<HomeScreen> {
     }).toList();
 
     return ColoredBox(
-      color: colors.surface,
+      color: theme.scaffoldBackgroundColor,
       child: SafeArea(
         child: RefreshIndicator(
           onRefresh: refresh,
@@ -142,10 +141,6 @@ class HomeScreenState extends State<HomeScreen> {
                           ),
                         ),
                       ),
-                  const SizedBox(height: 16),
-                  _SectionHeader(title: 'Personal records'),
-                  const SizedBox(height: 10),
-                  _PersonalRecords(sessions: sessions),
                 ],
               ],
               if (_isLoading && _sessions != null)
@@ -153,7 +148,7 @@ class HomeScreenState extends State<HomeScreen> {
                   padding: const EdgeInsets.only(top: 14),
                   child: LinearProgressIndicator(
                     minHeight: 2,
-                    color: _homeAccent,
+                    color: colors.primary,
                     backgroundColor: colors.surfaceContainerHighest,
                   ),
                 ),
@@ -261,7 +256,7 @@ class _PersonalHeader extends StatelessWidget {
             child: ProfilePhotoAvatar(
               photo: profilePhoto,
               radius: 27,
-              accentColor: _homeAccent,
+              accentColor: colors.primary,
             ),
           ),
         ),
@@ -277,61 +272,13 @@ class _StartWorkoutCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: _homeAccent,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Ready to get stronger?',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  'Your next session starts here.',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.84),
-                    fontSize: 13,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed: onPressed,
-                  icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                  label: const Text('Start workout'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: colors.surface,
-                    foregroundColor: _homeAccent,
-                    minimumSize: const Size(0, 44),
-                    padding: const EdgeInsets.symmetric(horizontal: 15),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Icon(
-            Icons.fitness_center_rounded,
-            size: 52,
-            color: Colors.white.withValues(alpha: 0.22),
-          ),
-        ],
-      ),
+    return FitnessHeroCard(
+      imageAsset: 'assets/images/dumbbell-training.jpg',
+      title: 'Ready to get stronger?',
+      subtitle: 'Your next session starts here.',
+      buttonLabel: 'Start workout',
+      onPressed: onPressed,
+      alignment: const Alignment(0.52, 0.45),
     );
   }
 }
@@ -385,7 +332,7 @@ class _SectionHeader extends StatelessWidget {
           TextButton(
             onPressed: onAction,
             style: TextButton.styleFrom(
-              foregroundColor: _homeAccent,
+              foregroundColor: colors.primary,
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
             ),
             child: Text(
@@ -484,7 +431,7 @@ class _WeeklyStats extends StatelessWidget {
                       ? Icons.trending_down_rounded
                       : Icons.trending_flat_rounded,
                   size: 17,
-                  color: delta < 0 ? colors.onSurfaceVariant : _homeAccent,
+                  color: delta < 0 ? colors.onSurfaceVariant : colors.primary,
                 ),
                 const SizedBox(width: 5),
                 Text(
@@ -522,7 +469,7 @@ class _StatCell extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     return Column(
       children: [
-        Icon(icon, size: 18, color: _homeAccent),
+        Icon(icon, size: 18, color: colors.primary),
         const SizedBox(height: 7),
         FittedBox(
           fit: BoxFit.scaleDown,
@@ -613,7 +560,7 @@ class _WeeklyActivityChart extends StatelessWidget {
                   ),
                 ),
               ),
-              Icon(Icons.circle, size: 8, color: _homeAccent),
+              Icon(Icons.circle, size: 8, color: colors.primary),
               const SizedBox(width: 5),
               Text(
                 'Workouts',
@@ -649,7 +596,7 @@ class _WeeklyActivityChart extends StatelessWidget {
                                         ? colors.outlineVariant.withValues(
                                             alpha: 0.55,
                                           )
-                                        : _homeAccent.withValues(
+                                        : colors.primary.withValues(
                                             alpha:
                                                 0.62 +
                                                 0.38 * counts[index] / maxCount,
@@ -666,7 +613,7 @@ class _WeeklyActivityChart extends StatelessWidget {
                                           child: Text(
                                             '${counts[index]}',
                                             style: TextStyle(
-                                              color: Colors.white,
+                                              color: colors.onPrimary,
                                               fontSize: 9,
                                               fontWeight: FontWeight.w800,
                                             ),
@@ -736,12 +683,12 @@ class _RecentWorkoutTile extends StatelessWidget {
                 width: 42,
                 height: 42,
                 decoration: BoxDecoration(
-                  color: _homeAccent.withValues(alpha: 0.11),
+                  color: colors.primary.withValues(alpha: 0.11),
                   borderRadius: BorderRadius.circular(13),
                 ),
                 child: Icon(
                   Icons.fitness_center_rounded,
-                  color: _homeAccent,
+                  color: colors.primary,
                   size: 20,
                 ),
               ),
@@ -799,162 +746,6 @@ class _RecentWorkoutTile extends StatelessWidget {
   }
 }
 
-class _PersonalRecords extends StatelessWidget {
-  const _PersonalRecords({required this.sessions});
-
-  final List<WorkoutSessionRecord> sessions;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final weightedEntries = [
-      for (final session in sessions)
-        for (final entry in session.entries)
-          if (entry.weightKg != null && entry.weightKg! > 0)
-            (session: session, entry: entry),
-    ];
-
-    if (weightedEntries.isEmpty) {
-      return Container(
-        padding: const EdgeInsets.all(17),
-        decoration: BoxDecoration(
-          color: colors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Row(
-          children: [
-            Icon(Icons.emoji_events_outlined, color: _homeAccent),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'Log weights in your workouts to see your personal records here.',
-                style: TextStyle(
-                  color: colors.onSurfaceVariant,
-                  fontSize: 12,
-                  height: 1.4,
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    final highest = weightedEntries.reduce(
-      (a, b) => a.entry.weightKg! >= b.entry.weightKg! ? a : b,
-    );
-    final bestByExercise =
-        <String, (WorkoutSessionRecord, WorkoutSessionEntry)>{};
-    for (final item in weightedEntries) {
-      final existing = bestByExercise[item.entry.exerciseName];
-      if (existing == null ||
-          item.entry.weightKg! > existing.$2.weightKg! ||
-          (item.entry.weightKg == existing.$2.weightKg &&
-              item.session.publishedAt.isAfter(existing.$1.publishedAt))) {
-        bestByExercise[item.entry.exerciseName] = (item.session, item.entry);
-      }
-    }
-    final recentBest = bestByExercise.values.reduce(
-      (a, b) => a.$1.publishedAt.isAfter(b.$1.publishedAt) ? a : b,
-    );
-
-    return Row(
-      children: [
-        Expanded(
-          child: _RecordCard(
-            icon: Icons.fitness_center_rounded,
-            label: 'Heaviest lift',
-            title: highest.entry.exerciseName,
-            value: '${_formatNumber(highest.entry.weightKg!)} kg',
-            date: highest.session.publishedAt,
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _RecordCard(
-            icon: Icons.emoji_events_outlined,
-            label: 'Latest best',
-            title: recentBest.$2.exerciseName,
-            value: '${_formatNumber(recentBest.$2.weightKg!)} kg',
-            date: recentBest.$1.publishedAt,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _RecordCard extends StatelessWidget {
-  const _RecordCard({
-    required this.icon,
-    required this.label,
-    required this.title,
-    required this.value,
-    required this.date,
-  });
-
-  final IconData icon;
-  final String label;
-  final String title;
-  final String value;
-  final DateTime date;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final dateText = MaterialLocalizations.of(
-      context,
-    ).formatShortDate(date.toLocal());
-    return Container(
-      padding: const EdgeInsets.all(13),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 18, color: _homeAccent),
-          const SizedBox(height: 11),
-          Text(
-            label,
-            style: TextStyle(
-              color: colors.onSurfaceVariant,
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: colors.onSurface,
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            value,
-            style: TextStyle(
-              color: _homeAccent,
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            dateText,
-            style: TextStyle(color: colors.onSurfaceVariant, fontSize: 10),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _WelcomeEmptyState extends StatelessWidget {
   const _WelcomeEmptyState({required this.onStartWorkout});
 
@@ -975,10 +766,16 @@ class _WelcomeEmptyState extends StatelessWidget {
             width: 54,
             height: 54,
             decoration: BoxDecoration(
-              color: _homeAccent.withValues(alpha: 0.12),
+              color: Theme.of(
+                context,
+              ).colorScheme.primary.withValues(alpha: 0.12),
               shape: BoxShape.circle,
             ),
-            child: Icon(Icons.bolt_rounded, color: _homeAccent, size: 27),
+            child: Icon(
+              Icons.bolt_rounded,
+              color: Theme.of(context).colorScheme.primary,
+              size: 27,
+            ),
           ),
           const SizedBox(height: 12),
           Text(
@@ -992,7 +789,7 @@ class _WelcomeEmptyState extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            'Start your first workout to see your weekly activity, progress, and personal records.',
+            'Start your first workout to see your weekly activity and progress.',
             textAlign: TextAlign.center,
             style: TextStyle(
               color: colors.onSurfaceVariant,
@@ -1006,7 +803,7 @@ class _WelcomeEmptyState extends StatelessWidget {
             icon: const Icon(Icons.add_rounded, size: 18),
             label: const Text('Start your first workout'),
             style: TextButton.styleFrom(
-              foregroundColor: _homeAccent,
+              foregroundColor: Theme.of(context).colorScheme.primary,
               textStyle: const TextStyle(fontWeight: FontWeight.w700),
             ),
           ),
@@ -1023,7 +820,11 @@ class _DashboardLoading extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox(
       height: 170,
-      child: Center(child: CircularProgressIndicator(color: _homeAccent)),
+      child: Center(
+        child: CircularProgressIndicator(
+          color: Theme.of(context).colorScheme.primary,
+        ),
+      ),
     );
   }
 }

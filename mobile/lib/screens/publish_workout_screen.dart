@@ -9,6 +9,10 @@ class PublishWorkoutScreen extends StatefulWidget {
   const PublishWorkoutScreen({
     required this.session,
     required this.onPublish,
+    this.initialTitle,
+    this.workoutTemplateId,
+    this.userTrainingProgramId,
+    this.programDay,
     super.key,
   });
 
@@ -17,8 +21,15 @@ class PublishWorkoutScreen extends StatefulWidget {
     required String title,
     required List<WorkoutSetPayload> entries,
     XFile? photo,
+    int? workoutTemplateId,
+    int? userTrainingProgramId,
+    int? programDay,
   })
   onPublish;
+  final String? initialTitle;
+  final int? workoutTemplateId;
+  final int? userTrainingProgramId;
+  final int? programDay;
 
   @override
   State<PublishWorkoutScreen> createState() => _PublishWorkoutScreenState();
@@ -26,11 +37,21 @@ class PublishWorkoutScreen extends StatefulWidget {
 
 class _PublishWorkoutScreenState extends State<PublishWorkoutScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _titleController = TextEditingController();
+  late final _titleController = TextEditingController(
+    text: widget.initialTitle ?? '',
+  );
   final _picker = ImagePicker();
   XFile? _photo;
   Uint8List? _photoBytes;
+  String? _publishError;
   bool _isPublishing = false;
+
+  void _showPublishError(String message) {
+    setState(() => _publishError = message);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
 
   @override
   void dispose() {
@@ -61,33 +82,58 @@ class _PublishWorkoutScreenState extends State<PublishWorkoutScreen> {
   }
 
   Future<void> _publish() async {
-    if (_isPublishing || !_formKey.currentState!.validate()) return;
-    final entries = [
-      for (final exercise in widget.session.exercises)
-        for (final set in exercise.sets)
+    if (_isPublishing) return;
+    if (!_formKey.currentState!.validate()) {
+      _showPublishError('Judul workout wajib diisi.');
+      return;
+    }
+
+    final entries = <WorkoutSetPayload>[];
+    for (final exercise in widget.session.exercises) {
+      for (final set in exercise.sets) {
+        final reps = int.tryParse(set.reps.trim());
+        if (reps == null || reps < 1 || reps > 1000) {
+          _showPublishError('Periksa reps: isi angka 1–1000.');
+          return;
+        }
+
+        final weightText = set.weightKg.trim();
+        final weightKg = weightText.isEmpty
+            ? null
+            : double.tryParse(weightText);
+        if (weightText.isNotEmpty &&
+            (weightKg == null || weightKg < 0 || weightKg > 999999.99)) {
+          _showPublishError('Periksa beban: isi angka kg yang valid.');
+          return;
+        }
+
+        entries.add(
           WorkoutSetPayload(
             exerciseName: exercise.name,
             setNumber: set.number,
-            reps: int.parse(set.reps),
-            weightKg: set.weightKg.trim().isEmpty
-                ? null
-                : double.parse(set.weightKg),
+            reps: reps,
+            weightKg: weightKg,
           ),
-    ];
+        );
+      }
+    }
 
-    setState(() => _isPublishing = true);
+    setState(() {
+      _isPublishing = true;
+      _publishError = null;
+    });
     try {
-      await widget.onPublish(
+      final workout = await widget.onPublish(
         title: _titleController.text.trim(),
         entries: entries,
         photo: _photo,
+        workoutTemplateId: widget.workoutTemplateId,
+        userTrainingProgramId: widget.userTrainingProgramId,
+        programDay: widget.programDay,
       );
-      if (mounted) Navigator.pop(context, true);
+      if (mounted) Navigator.pop(context, workout);
     } on AuthApiException catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(error.message)));
+      if (mounted) _showPublishError(error.message);
     } finally {
       if (mounted) setState(() => _isPublishing = false);
     }
@@ -95,6 +141,7 @@ class _PublishWorkoutScreenState extends State<PublishWorkoutScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('Publish Workout')),
       body: SafeArea(
@@ -109,9 +156,13 @@ class _PublishWorkoutScreenState extends State<PublishWorkoutScreen> {
                 textCapitalization: TextCapitalization.sentences,
                 textInputAction: TextInputAction.done,
                 maxLength: 120,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Judul workout',
                   hintText: 'Contoh: Leg day',
+                  errorStyle: TextStyle(
+                    color: colors.error,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 validator: (value) {
                   if (value == null || value.trim().isEmpty) {
@@ -121,10 +172,10 @@ class _PublishWorkoutScreenState extends State<PublishWorkoutScreen> {
                 },
               ),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'FOTO WORKOUT (OPSIONAL)',
                 style: TextStyle(
-                  color: Color(0xFF777A73),
+                  color: colors.onSurfaceVariant,
                   fontSize: 11,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 1.2,
@@ -145,13 +196,13 @@ class _PublishWorkoutScreenState extends State<PublishWorkoutScreen> {
                 Container(
                   height: 150,
                   decoration: BoxDecoration(
-                    color: const Color(0xFFEAF3D7),
+                    color: colors.primaryContainer,
                     borderRadius: BorderRadius.circular(18),
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.photo_outlined,
                     size: 44,
-                    color: Color(0xFF171A17),
+                    color: colors.onPrimaryContainer,
                   ),
                 ),
               const SizedBox(height: 10),
@@ -183,8 +234,8 @@ class _PublishWorkoutScreenState extends State<PublishWorkoutScreen> {
               Text(
                 '${widget.session.exercises.length} latihan · '
                 '${widget.session.setCount} set',
-                style: const TextStyle(
-                  color: Color(0xFF171A17),
+                style: TextStyle(
+                  color: colors.onSurface,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -195,19 +246,36 @@ class _PublishWorkoutScreenState extends State<PublishWorkoutScreen> {
                   child: Text(
                     '${exercise.name} · '
                     '${exercise.sets.map((set) => set.reps).join('/')} reps',
-                    style: const TextStyle(color: Color(0xFF777A73)),
+                    style: TextStyle(color: colors.onSurfaceVariant),
                   ),
                 ),
               const SizedBox(height: 22),
+              if (_publishError case final error?) ...[
+                Container(
+                  key: const ValueKey<String>('publish-error'),
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.errorContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    error,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onErrorContainer,
+                    ),
+                  ),
+                ),
+              ],
               FilledButton.icon(
                 onPressed: _isPublishing ? null : _publish,
                 icon: _isPublishing
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 18,
                         height: 18,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: Color(0xFFC9F36A),
+                          color: colors.onPrimary,
                         ),
                       )
                     : const Icon(Icons.publish_rounded),
@@ -216,8 +284,6 @@ class _PublishWorkoutScreenState extends State<PublishWorkoutScreen> {
                 ),
                 style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(54),
-                  backgroundColor: const Color(0xFF171A17),
-                  foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
                   ),
