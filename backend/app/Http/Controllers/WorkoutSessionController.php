@@ -80,12 +80,28 @@ class WorkoutSessionController extends Controller
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:120'],
             'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+            'user_training_program_id' => ['nullable', 'integer'],
+            'workout_template_id' => ['nullable', 'integer'],
+            'program_day' => ['nullable', 'integer', 'between:1,7'],
             'entries' => ['required', 'array', 'min:1', 'max:1000'],
             'entries.*.exercise_name' => ['required', 'string', 'max:120'],
             'entries.*.set_number' => ['required', 'integer', 'min:1', 'max:1000'],
             'entries.*.reps' => ['required', 'integer', 'min:1', 'max:1000'],
             'entries.*.weight_kg' => ['nullable', 'numeric', 'min:0', 'max:999999.99'],
         ]);
+        if (isset($validated['user_training_program_id'])) {
+            $request->user()->trainingPrograms()
+                ->findOrFail($validated['user_training_program_id']);
+            if (! isset($validated['program_day'])) {
+                abort(422, 'A program day is required for a program workout.');
+            }
+        } elseif (isset($validated['program_day'])) {
+            abort(422, 'A program is required for a scheduled workout day.');
+        }
+        if (isset($validated['workout_template_id'])) {
+            $request->user()->workoutTemplates()
+                ->findOrFail($validated['workout_template_id']);
+        }
 
         $photoPath = null;
         if ($request->hasFile('photo')) {
@@ -102,6 +118,9 @@ class WorkoutSessionController extends Controller
                     'title' => $validated['title'],
                     'photo_path' => $photoPath,
                     'published_at' => now(),
+                    'user_training_program_id' => $validated['user_training_program_id'] ?? null,
+                    'workout_template_id' => $validated['workout_template_id'] ?? null,
+                    'program_day' => $validated['program_day'] ?? null,
                 ]);
 
                 foreach ($validated['entries'] as $entry) {
@@ -140,6 +159,9 @@ class WorkoutSessionController extends Controller
             'title' => $session->title,
             'photo_path' => $session->photo_path,
             'published_at' => $session->published_at?->toISOString(),
+            'user_training_program_id' => $session->user_training_program_id,
+            'workout_template_id' => $session->workout_template_id,
+            'program_day' => $session->program_day,
             'entries' => $session->entries->map(fn ($entry) => [
                 'id' => $entry->id,
                 'exercise_name' => $entry->exercise_name,

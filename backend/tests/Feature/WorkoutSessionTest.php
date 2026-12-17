@@ -95,9 +95,19 @@ class WorkoutSessionTest extends TestCase
         Storage::fake('public');
         $user = User::factory()->create();
         $token = $user->createToken('test-token')->plainTextToken;
+        $template = $user->workoutTemplates()->create(['name' => 'Leg day']);
+        $program = $user->trainingPrograms()->create([
+            'program_key' => 'upper_lower',
+            'schedule' => [['day' => 1, 'label' => 'Leg day', 'template_id' => $template->id]],
+            'is_active' => true,
+            'starts_on' => now()->toDateString(),
+        ]);
 
         $response = $this->withToken($token)->post('/api/workout-sessions', [
             'title' => 'Leg day',
+            'workout_template_id' => $template->id,
+            'user_training_program_id' => $program->id,
+            'program_day' => 1,
             'photo' => UploadedFile::fake()->create('session.jpg', 10, 'image/jpeg'),
             'entries' => json_encode([
                 [
@@ -119,6 +129,9 @@ class WorkoutSessionTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('message', 'Workout published successfully')
             ->assertJsonPath('data.title', 'Leg day')
+            ->assertJsonPath('data.workout_template_id', $template->id)
+            ->assertJsonPath('data.user_training_program_id', $program->id)
+            ->assertJsonPath('data.program_day', 1)
             ->assertJsonPath('data.entries.0.exercise_name', 'Squat')
             ->assertJsonPath('data.entries.0.set_number', 1)
             ->assertJsonPath('data.entries.1.reps', 6);
@@ -131,6 +144,8 @@ class WorkoutSessionTest extends TestCase
             ->getJson('/api/workout-sessions')
             ->assertOk()
             ->assertJsonPath('data.0.title', 'Leg day')
+            ->assertJsonPath('data.0.workout_template_id', $template->id)
+            ->assertJsonPath('data.0.program_day', 1)
             ->assertJsonCount(2, 'data.0.entries');
     }
 

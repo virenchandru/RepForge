@@ -67,6 +67,34 @@ class AuthenticationTest extends TestCase
             ->assertJsonPath('email', 'login@example.com');
     }
 
+    public function test_authenticated_user_can_update_their_profile_name(): void
+    {
+        $user = User::factory()->create(['name' => 'Old name']);
+        $token = $user->createToken('test-token')->plainTextToken;
+
+        $this->withToken($token)
+            ->patchJson('/api/user', ['name' => '  New name  '])
+            ->assertOk()
+            ->assertJsonPath('data.name', 'New name')
+            ->assertJsonPath('data.email', $user->email);
+
+        $this->assertDatabaseHas('users', [
+            'id' => $user->id,
+            'name' => 'New name',
+        ]);
+    }
+
+    public function test_profile_name_must_not_be_empty(): void
+    {
+        $user = User::factory()->create();
+        $token = $user->createToken('test-token')->plainTextToken;
+
+        $this->withToken($token)
+            ->patchJson('/api/user', ['name' => '  '])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('name');
+    }
+
     public function test_api_accepts_flutter_web_preflight_requests(): void
     {
         $this->call('OPTIONS', '/api/login', [], [], [], [

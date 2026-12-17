@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'workout_planning.dart';
+
 class WorkoutSet {
   WorkoutSet({required this.id, required this.number});
 
@@ -145,9 +147,37 @@ class WorkoutSession extends ChangeNotifier {
     final normalizedName = name.trim();
     if (normalizedName.isEmpty || containsExercise(normalizedName)) return null;
 
+    return _createExercise(normalizedName);
+  }
+
+  bool removeExercise(SessionExercise exercise) {
+    if (!exercises.remove(exercise)) return false;
+    exercise.dispose();
+    notifyListeners();
+    return true;
+  }
+
+  void loadTemplate(WorkoutTemplate template) {
+    reset();
+    for (final templateExercise in template.exercises) {
+      final exercise = _createExercise(templateExercise.exerciseName);
+      exercise.sets.first
+        ..reps = '${templateExercise.targetReps}'
+        ..weightKg = templateExercise.targetWeightKg?.toString() ?? '';
+      for (var index = 1; index < templateExercise.targetSets; index++) {
+        final set = addSet(exercise);
+        set
+          ..reps = '${templateExercise.targetReps}'
+          ..weightKg = templateExercise.targetWeightKg?.toString() ?? '';
+      }
+    }
+    notifyListeners();
+  }
+
+  SessionExercise _createExercise(String name) {
     final exercise = SessionExercise(
       id: _nextExerciseId++,
-      name: normalizedName,
+      name: name,
       setId: _nextSetId++,
     );
     exercise.onRestTimerChanged = notifyListeners;

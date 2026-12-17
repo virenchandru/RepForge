@@ -1,39 +1,78 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../data/auth_api.dart';
+import '../data/exercise_catalog.dart';
+import '../models/exercise.dart';
 import '../models/profile_photo.dart';
+import '../models/workout_planning.dart';
 import '../models/workout_session.dart';
 import 'home_screen.dart';
 import 'profile_screen.dart';
-import 'workout_history_detail_screen.dart';
+import 'progress_screen.dart';
+import 'workout_home_screen.dart';
 import 'workout_session_screen.dart';
 
 class AppShell extends StatefulWidget {
   const AppShell({
     required this.user,
+    required this.onUpdateProfile,
     required this.onLogout,
-    this.isDarkMode = false,
-    this.onThemeChanged = _ignoreThemeChange,
     required this.onPublishWorkout,
     required this.onLoadWorkoutHistory,
     required this.onLoadPreviousPerformance,
+    required this.onLoadTemplates,
+    required this.onSaveTemplate,
+    required this.onDeleteTemplate,
+    required this.onDuplicateTemplate,
+    required this.onLoadPrograms,
+    required this.onAdoptProgram,
+    required this.onUpdateProgram,
+    this.loadExercises = loadExerciseCatalog,
+    this.isDarkMode = false,
+    this.onThemeChanged = _ignoreThemeChange,
+    this.themeMode,
+    this.onThemeModeChanged,
+    this.themePreferenceError,
     super.key,
   });
 
   final AppUser user;
+  final Future<AppUser> Function(String name) onUpdateProfile;
   final Future<void> Function() onLogout;
   final bool isDarkMode;
   final ValueChanged<bool> onThemeChanged;
+  final ThemeMode? themeMode;
+  final Future<void> Function(ThemeMode)? onThemeModeChanged;
+  final String? themePreferenceError;
   final Future<WorkoutSessionRecord> Function({
     required String title,
     required List<WorkoutSetPayload> entries,
     XFile? photo,
+    int? workoutTemplateId,
+    int? userTrainingProgramId,
+    int? programDay,
   })
   onPublishWorkout;
   final Future<List<WorkoutSessionRecord>> Function() onLoadWorkoutHistory;
   final Future<PreviousPerformance?> Function({required String exerciseName})
   onLoadPreviousPerformance;
+  final Future<List<WorkoutTemplate>> Function() onLoadTemplates;
+  final Future<WorkoutTemplate> Function(WorkoutTemplate) onSaveTemplate;
+  final Future<void> Function(int) onDeleteTemplate;
+  final Future<WorkoutTemplate> Function(int) onDuplicateTemplate;
+  final Future<List<UserTrainingProgram>> Function() onLoadPrograms;
+  final Future<UserTrainingProgram> Function(String, List<ProgramDay>)
+  onAdoptProgram;
+  final Future<UserTrainingProgram> Function(
+    int, {
+    List<ProgramDay>? schedule,
+    bool? isActive,
+  })
+  onUpdateProgram;
+  final Future<List<Exercise>> Function() loadExercises;
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -44,8 +83,12 @@ void _ignoreThemeChange(bool _) {}
 class _AppShellState extends State<AppShell> {
   final WorkoutSession _session = WorkoutSession();
   final _homeKey = GlobalKey<HomeScreenState>();
-  final _historyKey = GlobalKey<_HistoryScreenState>();
+  final _progressKey = GlobalKey<ProgressScreenState>();
   ProfilePhoto? _profilePhoto;
+  String? _workoutTitle;
+  int? _workoutTemplateId;
+  int? _userTrainingProgramId;
+  int? _programDay;
   int _selectedIndex = 0;
 
   @override
@@ -54,23 +97,28 @@ class _AppShellState extends State<AppShell> {
     super.dispose();
   }
 
-  Future<void> _startWorkout() async {
+  Future<void> _launchWorkout({
+    WorkoutTemplate? template,
+    int? userTrainingProgramId,
+    int? programDay,
+    String? title,
+  }) async {
     if (_session.hasUnsavedSets) {
       final shouldDiscard = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Mulai sesi baru?'),
+          title: const Text('Discard current workout?'),
           content: const Text(
-            'Latihan pada sesi aktif yang belum disimpan akan dihapus.',
+            'Starting another session will clear the unsaved workout.',
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Batal'),
+              child: const Text('Cancel'),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Mulai baru'),
+              child: const Text('Start new'),
             ),
           ],
         ),
@@ -78,14 +126,45 @@ class _AppShellState extends State<AppShell> {
       if (shouldDiscard != true || !mounted) return;
     }
 
-    _session.reset();
-    setState(() => _selectedIndex = 1);
+    if (template == null) {
+      _session.reset();
+    } else {
+      _session.loadTemplate(template);
+    }
+    setState(() {
+      _workoutTitle = title ?? template?.name;
+      _workoutTemplateId = template?.id;
+      _userTrainingProgramId = userTrainingProgramId;
+      _programDay = programDay;
+      _selectedIndex = 1;
+    });
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WorkoutSessionScreen(
+          session: _session,
+          onPublish: widget.onPublishWorkout,
+          onWorkoutPublished: _onWorkoutPublished,
+          onLoadPreviousPerformance: widget.onLoadPreviousPerformance,
+          loadWorkoutHistory: widget.onLoadWorkoutHistory,
+          loadExercises: widget.loadExercises,
+          initialTitle: _workoutTitle,
+          workoutTemplateId: _workoutTemplateId,
+          userTrainingProgramId: _userTrainingProgramId,
+          programDay: _programDay,
+        ),
+      ),
+    );
   }
 
   void _onWorkoutPublished() {
     setState(() => _selectedIndex = 2);
-    _historyKey.currentState?.load();
-    _homeKey.currentState?.refresh();
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    unawaited(
+      Future.wait([
+        _progressKey.currentState?.load() ?? Future<void>.value(),
+        _homeKey.currentState?.refresh() ?? Future<void>.value(),
+      ]),
+    );
   }
 
   void _onProfilePhotoChanged(ProfilePhoto photo) {
@@ -99,28 +178,44 @@ class _AppShellState extends State<AppShell> {
         key: _homeKey,
         user: widget.user,
         profilePhoto: _profilePhoto,
-        onAddWorkout: _startWorkout,
+        onAddWorkout: () => _launchWorkout(),
         onOpenProfile: () => setState(() => _selectedIndex = 3),
         onSeeAll: () => setState(() => _selectedIndex = 2),
         loadWorkoutHistory: widget.onLoadWorkoutHistory,
       ),
-      WorkoutSessionScreen(
-        session: _session,
-        onPublish: widget.onPublishWorkout,
-        onWorkoutPublished: _onWorkoutPublished,
-        onLoadPreviousPerformance: widget.onLoadPreviousPerformance,
+      WorkoutHomeScreen(
+        onStartEmpty: () => _launchWorkout(),
+        onStartTemplate: (template) => _launchWorkout(template: template),
+        onStartProgramDay: (program, day, template) => _launchWorkout(
+          template: template,
+          userTrainingProgramId: program.id,
+          programDay: day.day,
+          title: template?.name ?? day.label,
+        ),
+        loadTemplates: widget.onLoadTemplates,
+        saveTemplate: widget.onSaveTemplate,
+        deleteTemplate: widget.onDeleteTemplate,
+        duplicateTemplate: widget.onDuplicateTemplate,
+        loadPrograms: widget.onLoadPrograms,
+        adoptProgram: widget.onAdoptProgram,
+        updateProgram: widget.onUpdateProgram,
+        loadHistory: widget.onLoadWorkoutHistory,
       ),
-      _HistoryScreen(
-        key: _historyKey,
+      ProgressScreen(
+        key: _progressKey,
         loadHistory: widget.onLoadWorkoutHistory,
       ),
       ProfileScreen(
         user: widget.user,
+        onUpdateProfile: widget.onUpdateProfile,
         profilePhoto: _profilePhoto,
         onProfilePhotoChanged: _onProfilePhotoChanged,
         onLogout: widget.onLogout,
         isDarkMode: widget.isDarkMode,
         onThemeChanged: widget.onThemeChanged,
+        themeMode: widget.themeMode,
+        onThemeModeChanged: widget.onThemeModeChanged,
+        themePreferenceError: widget.themePreferenceError,
         loadWorkoutHistory: widget.onLoadWorkoutHistory,
       ),
     ];
@@ -146,8 +241,8 @@ class _AppShellState extends State<AppShell> {
             label: 'Workout',
           ),
           NavigationDestination(
-            icon: Icon(Icons.history_outlined),
-            selectedIcon: Icon(Icons.history_rounded),
+            icon: Icon(Icons.insights_outlined),
+            selectedIcon: Icon(Icons.insights_rounded),
             label: 'History',
           ),
           NavigationDestination(
@@ -156,194 +251,6 @@ class _AppShellState extends State<AppShell> {
             label: 'Profile',
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _HistoryScreen extends StatefulWidget {
-  const _HistoryScreen({required this.loadHistory, super.key});
-
-  final Future<List<WorkoutSessionRecord>> Function() loadHistory;
-
-  @override
-  State<_HistoryScreen> createState() => _HistoryScreenState();
-}
-
-class _HistoryScreenState extends State<_HistoryScreen> {
-  List<WorkoutSessionRecord>? _sessions;
-  String? _error;
-  bool _isLoading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    load();
-  }
-
-  Future<void> load() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
-    try {
-      final sessions = await widget.loadHistory();
-      if (mounted) setState(() => _sessions = sessions);
-    } on AuthApiException catch (error) {
-      if (mounted) setState(() => _error = error.message);
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final sessions = _sessions ?? const <WorkoutSessionRecord>[];
-    return SafeArea(
-      child: Column(
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(20, 18, 20, 12),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Workout History',
-                style: TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF171A17),
-                ),
-              ),
-            ),
-          ),
-          Expanded(
-            child: _isLoading && _sessions == null
-                ? const Center(child: CircularProgressIndicator())
-                : _error != null
-                ? _HistoryError(message: _error!, onRetry: load)
-                : sessions.isEmpty
-                ? RefreshIndicator(
-                    onRefresh: load,
-                    child: ListView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      children: const [
-                        SizedBox(height: 100),
-                        Icon(
-                          Icons.history_rounded,
-                          size: 44,
-                          color: Color(0xFF777A73),
-                        ),
-                        SizedBox(height: 14),
-                        Center(
-                          child: Text(
-                            'Belum ada workout di riwayat.',
-                            style: TextStyle(color: Color(0xFF777A73)),
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                : RefreshIndicator(
-                    onRefresh: load,
-                    child: ListView.separated(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                      itemCount: sessions.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 12),
-                      itemBuilder: (context, index) => _WorkoutHistoryCard(
-                        session: sessions[index],
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => WorkoutHistoryDetailScreen(
-                              session: sessions[index],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _HistoryError extends StatelessWidget {
-  const _HistoryError({required this.message, required this.onRetry});
-
-  final String message;
-  final Future<void> Function() onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.cloud_off_rounded, size: 42),
-            const SizedBox(height: 12),
-            Text(message, textAlign: TextAlign.center),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh_rounded),
-              label: const Text('Coba lagi'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _WorkoutHistoryCard extends StatelessWidget {
-  const _WorkoutHistoryCard({required this.session, required this.onTap});
-
-  final WorkoutSessionRecord session;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      session.title,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      MaterialLocalizations.of(
-                        context,
-                      ).formatMediumDate(session.publishedAt.toLocal()),
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(
-                Icons.chevron_right_rounded,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

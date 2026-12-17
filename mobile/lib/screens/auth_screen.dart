@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../data/auth_api.dart';
-
-const _ink = Color(0xFF171A17);
-const _muted = Color(0xFF777A73);
-const _lime = Color(0xFFC9F36A);
+import '../theme/app_theme.dart';
+import '../widgets/iridescent_ribbon_overlay.dart';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({
@@ -99,13 +97,16 @@ class _AuthScreenState extends State<AuthScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _BrandHeader(),
-              const SizedBox(height: 38),
-              _heading(),
+              SizedBox(
+                height: 200,
+                child: _BrandPanel(registering: _isRegistering, compact: true),
+              ),
               const SizedBox(height: 28),
-              _formCard(),
+              _heading(context),
+              const SizedBox(height: 28),
+              _formCard(context),
               const SizedBox(height: 24),
-              _footer(),
+              _footer(context),
             ],
           ),
         ),
@@ -133,11 +134,11 @@ class _AuthScreenState extends State<AuthScreen> {
                   children: [
                     _BrandHeader(),
                     const SizedBox(height: 58),
-                    _heading(),
+                    _heading(context),
                     const SizedBox(height: 30),
-                    _formCard(),
+                    _formCard(context),
                     const SizedBox(height: 24),
-                    _footer(),
+                    _footer(context),
                   ],
                 ),
               ),
@@ -148,20 +149,21 @@ class _AuthScreenState extends State<AuthScreen> {
     );
   }
 
-  Widget _heading() {
+  Widget _heading(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
           decoration: BoxDecoration(
-            color: const Color(0xFFEAF3D7),
+            color: colors.primaryContainer,
             borderRadius: BorderRadius.circular(30),
           ),
           child: Text(
-            _isRegistering ? 'MULAI PERJALANANMU' : 'SENANG KETEMU LAGI',
-            style: const TextStyle(
-              color: _ink,
+            _isRegistering ? 'AKUN BARU' : 'SELAMAT DATANG KEMBALI',
+            style: TextStyle(
+              color: colors.onPrimaryContainer,
               fontSize: 10,
               fontWeight: FontWeight.w800,
               letterSpacing: 1.3,
@@ -170,41 +172,45 @@ class _AuthScreenState extends State<AuthScreen> {
         ),
         const SizedBox(height: 17),
         Text(
-          _isRegistering
-              ? 'Buat akun.\nMulai jadi lebih kuat.'
-              : 'Latihan lebih\nterarah dimulai di sini.',
-          style: const TextStyle(
-            color: _ink,
-            fontSize: 36,
+          _isRegistering ? 'Buat akun RepForge' : 'Masuk ke RepForge',
+          style: TextStyle(
+            color: colors.onSurface,
+            fontSize: 29,
             height: 1.08,
             fontWeight: FontWeight.w800,
-            letterSpacing: -1.4,
+            letterSpacing: -0.8,
           ),
         ),
         const SizedBox(height: 12),
         Text(
           _isRegistering
-              ? 'Satu akun untuk menyimpan setiap progres.'
-              : 'Masuk dan lanjutkan progres latihanmu.',
-          style: const TextStyle(color: _muted, fontSize: 15, height: 1.5),
+              ? 'Simpan setiap sesi dan lihat progresmu dari waktu ke waktu.'
+              : 'Lanjutkan progres latihanmu dari sesi terakhir.',
+          style: TextStyle(
+            color: colors.onSurfaceVariant,
+            fontSize: 15,
+            height: 1.5,
+          ),
         ),
       ],
     );
   }
 
-  Widget _formCard() {
+  Widget _formCard(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: const Color(0xFFEBEBE5)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0A171A17),
-            blurRadius: 28,
-            offset: Offset(0, 12),
-          ),
+        border: Border.all(color: colors.outlineVariant),
+        boxShadow: [
+          if (Theme.of(context).brightness == Brightness.light)
+            BoxShadow(
+              color: colors.shadow.withValues(alpha: 0.045),
+              blurRadius: 24,
+              offset: const Offset(0, 10),
+            ),
         ],
       ),
       child: Form(
@@ -213,7 +219,7 @@ class _AuthScreenState extends State<AuthScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (_isRegistering) ...[
-              _fieldLabel('Nama lengkap'),
+              _fieldLabel(context, 'Nama lengkap'),
               TextFormField(
                 controller: _nameController,
                 textCapitalization: TextCapitalization.words,
@@ -232,7 +238,7 @@ class _AuthScreenState extends State<AuthScreen> {
               ),
               const SizedBox(height: 17),
             ],
-            _fieldLabel('Email'),
+            _fieldLabel(context, 'Email'),
             TextFormField(
               controller: _emailController,
               keyboardType: TextInputType.emailAddress,
@@ -253,7 +259,7 @@ class _AuthScreenState extends State<AuthScreen> {
               },
             ),
             const SizedBox(height: 17),
-            _fieldLabel('Kata sandi'),
+            _fieldLabel(context, 'Kata sandi'),
             TextFormField(
               controller: _passwordController,
               obscureText: !_isPasswordVisible,
@@ -299,20 +305,17 @@ class _AuthScreenState extends State<AuthScreen> {
               child: FilledButton(
                 onPressed: _isLoading ? null : _submit,
                 style: FilledButton.styleFrom(
-                  backgroundColor: _ink,
-                  foregroundColor: Colors.white,
-                  disabledBackgroundColor: _ink.withValues(alpha: 0.6),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
                   ),
                 ),
                 child: _isLoading
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 22,
                         height: 22,
                         child: CircularProgressIndicator(
                           strokeWidth: 2.5,
-                          color: _lime,
+                          color: colors.onPrimary,
                         ),
                       )
                     : Row(
@@ -333,14 +336,21 @@ class _AuthScreenState extends State<AuthScreen> {
             ),
             if (!_isRegistering) ...[
               const SizedBox(height: 16),
-              const Row(
+              Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.verified_user_outlined, size: 15, color: _muted),
+                  Icon(
+                    Icons.verified_user_outlined,
+                    size: 15,
+                    color: colors.onSurfaceVariant,
+                  ),
                   SizedBox(width: 7),
                   Text(
                     'Data akunmu terlindungi',
-                    style: TextStyle(color: _muted, fontSize: 12),
+                    style: TextStyle(
+                      color: colors.onSurfaceVariant,
+                      fontSize: 12,
+                    ),
                   ),
                 ],
               ),
@@ -351,13 +361,13 @@ class _AuthScreenState extends State<AuthScreen> {
     );
   }
 
-  Widget _fieldLabel(String label) {
+  Widget _fieldLabel(BuildContext context, String label) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Text(
         label,
-        style: const TextStyle(
-          color: _ink,
+        style: TextStyle(
+          color: Theme.of(context).colorScheme.onSurface,
           fontSize: 13,
           fontWeight: FontWeight.w700,
         ),
@@ -365,7 +375,8 @@ class _AuthScreenState extends State<AuthScreen> {
     );
   }
 
-  Widget _footer() {
+  Widget _footer(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Center(
       child: Wrap(
         alignment: WrapAlignment.center,
@@ -373,19 +384,19 @@ class _AuthScreenState extends State<AuthScreen> {
         children: [
           Text(
             _isRegistering ? 'Sudah punya akun? ' : 'Belum punya akun? ',
-            style: const TextStyle(color: _muted, fontSize: 14),
+            style: TextStyle(color: colors.onSurfaceVariant, fontSize: 14),
           ),
           TextButton(
             onPressed: _toggleMode,
             style: TextButton.styleFrom(
-              foregroundColor: _ink,
+              foregroundColor: colors.primary,
               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 8),
               minimumSize: Size.zero,
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
             child: Text(
               _isRegistering ? 'Masuk' : 'Daftar gratis',
-              style: const TextStyle(fontWeight: FontWeight.w800),
+              style: const TextStyle(fontWeight: FontWeight.w700),
             ),
           ),
         ],
@@ -397,35 +408,36 @@ class _AuthScreenState extends State<AuthScreen> {
 class _BrandHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Row(
       children: [
         Container(
           width: 42,
           height: 42,
           decoration: BoxDecoration(
-            color: _ink,
+            color: colors.primary,
             borderRadius: BorderRadius.circular(14),
           ),
-          child: const Icon(
+          child: Icon(
             Icons.fitness_center_rounded,
-            color: _lime,
+            color: colors.onPrimary,
             size: 21,
           ),
         ),
         const SizedBox(width: 11),
-        const Text(
+        Text(
           'REP',
           style: TextStyle(
-            color: _ink,
+            color: colors.onSurface,
             fontSize: 18,
             fontWeight: FontWeight.w900,
             letterSpacing: 1.2,
           ),
         ),
-        const Text(
+        Text(
           'FORGE',
           style: TextStyle(
-            color: _muted,
+            color: colors.onSurfaceVariant,
             fontSize: 18,
             fontWeight: FontWeight.w500,
             letterSpacing: 1.2,
@@ -435,18 +447,24 @@ class _BrandHeader extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: colors.surface,
             borderRadius: BorderRadius.circular(30),
-            border: Border.all(color: const Color(0xFFE9E9E2)),
+            border: Border.all(color: colors.outlineVariant),
           ),
-          child: const Row(
+          child: Row(
             children: [
-              Icon(Icons.circle, color: Color(0xFF82B74B), size: 8),
+              Icon(
+                Icons.circle,
+                color: Theme.of(
+                  context,
+                ).extension<AppSemanticColors>()!.success,
+                size: 8,
+              ),
               SizedBox(width: 7),
               Text(
                 'TRAINING LOG',
                 style: TextStyle(
-                  color: _muted,
+                  color: colors.onSurfaceVariant,
                   fontSize: 9,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 0.6,
@@ -461,124 +479,76 @@ class _BrandHeader extends StatelessWidget {
 }
 
 class _BrandPanel extends StatelessWidget {
-  const _BrandPanel({required this.registering});
+  const _BrandPanel({required this.registering, this.compact = false});
 
   final bool registering;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: _ink,
-        borderRadius: BorderRadius.circular(32),
-      ),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(32)),
       child: Stack(
+        fit: StackFit.expand,
         children: [
-          Positioned(
-            right: -120,
-            top: -100,
-            child: Container(
-              width: 420,
-              height: 420,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.07),
-                  width: 1,
-                ),
-              ),
-            ),
+          Image.asset(
+            'assets/images/strength-training.jpg',
+            fit: BoxFit.cover,
+            alignment: const Alignment(0, 0.35),
           ),
-          Positioned(
-            right: -40,
-            top: -18,
-            child: Container(
-              width: 290,
-              height: 290,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.07),
-                  width: 1,
-                ),
+          const IridescentRibbonOverlay(opacity: 0.58),
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color(0x33000000),
+                  Color(0x1A000000),
+                  Color(0xC9000000),
+                ],
+                stops: [0, 0.38, 1],
               ),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.all(48),
+            padding: EdgeInsets.all(compact ? 18 : 40),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: _lime,
-                        borderRadius: BorderRadius.circular(15),
-                      ),
-                      child: const Icon(
-                        Icons.fitness_center_rounded,
-                        color: _ink,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    const Text(
-                      'REP FORGE',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.5,
-                      ),
-                    ),
-                  ],
-                ),
+                _PanelBrandMark(),
                 const Spacer(),
-                const Icon(Icons.bolt_rounded, color: _lime, size: 35),
-                const SizedBox(height: 20),
                 Text(
                   registering
                       ? 'Every rep starts somewhere.'
                       : 'Stronger, one rep at a time.',
-                  style: const TextStyle(
+                  maxLines: compact ? 2 : 3,
+                  style: TextStyle(
                     color: Colors.white,
-                    fontSize: 48,
-                    height: 1.08,
+                    fontSize: compact ? 22 : 46,
+                    height: 1.04,
                     fontWeight: FontWeight.w800,
-                    letterSpacing: -1.6,
+                    letterSpacing: compact ? -0.4 : -1.4,
+                    shadows: const [
+                      Shadow(color: Colors.black87, blurRadius: 16),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 18),
-                Text(
-                  'Catat latihanmu. Kenali progresmu. Terus bergerak.',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.62),
-                    fontSize: 16,
-                    height: 1.5,
+                if (!compact) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    'Catat latihanmu. Kenali progresmu. Terus bergerak.',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.92),
+                      fontSize: 16,
+                      height: 1.5,
+                      shadows: const [
+                        Shadow(color: Colors.black87, blurRadius: 12),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 40),
-                const _PanelFeature(
-                  icon: Icons.edit_note_rounded,
-                  text: 'Catatan latihan yang rapi',
-                ),
-                const SizedBox(height: 14),
-                const _PanelFeature(
-                  icon: Icons.trending_up_rounded,
-                  text: 'Progres yang mudah dipantau',
-                ),
-                const Spacer(),
-                Text(
-                  'BUILT FOR YOUR NEXT PERSONAL BEST',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.43),
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.6,
-                  ),
-                ),
+                ],
               ],
             ),
           ),
@@ -588,23 +558,38 @@ class _BrandPanel extends StatelessWidget {
   }
 }
 
-class _PanelFeature extends StatelessWidget {
-  const _PanelFeature({required this.icon, required this.text});
-
-  final IconData icon;
-  final String text;
-
+class _PanelBrandMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(icon, color: _lime, size: 20),
-        const SizedBox(width: 12),
-        Text(
-          text,
-          style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.83),
-            fontSize: 14,
+        Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.94),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: const Icon(
+            Icons.fitness_center_rounded,
+            color: AppColors.electricViolet,
+            size: 20,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.94),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: const Text(
+            'REP FORGE',
+            style: TextStyle(
+              color: AppColors.lightTextPrimary,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1.1,
+            ),
           ),
         ),
       ],
@@ -619,27 +604,24 @@ class _ErrorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF0EC),
+        color: colors.errorContainer,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFF2C7BD)),
+        border: Border.all(color: colors.error.withValues(alpha: 0.3)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
-            Icons.error_outline_rounded,
-            color: Color(0xFFAD4032),
-            size: 19,
-          ),
+          Icon(Icons.error_outline_rounded, color: colors.error, size: 19),
           const SizedBox(width: 9),
           Expanded(
             child: Text(
               message,
-              style: const TextStyle(
-                color: Color(0xFF87382E),
+              style: TextStyle(
+                color: colors.onErrorContainer,
                 fontSize: 13,
                 height: 1.4,
               ),

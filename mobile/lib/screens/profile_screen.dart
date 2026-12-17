@@ -9,20 +9,28 @@ import '../widgets/profile_photo_avatar.dart';
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({
     required this.user,
+    required this.onUpdateProfile,
     required this.onLogout,
     required this.loadWorkoutHistory,
     required this.isDarkMode,
     required this.onThemeChanged,
     required this.profilePhoto,
     required this.onProfilePhotoChanged,
+    this.themeMode,
+    this.onThemeModeChanged,
+    this.themePreferenceError,
     super.key,
   });
 
   final AppUser user;
+  final Future<AppUser> Function(String name) onUpdateProfile;
   final Future<void> Function() onLogout;
   final Future<List<WorkoutSessionRecord>> Function() loadWorkoutHistory;
   final bool isDarkMode;
   final ValueChanged<bool> onThemeChanged;
+  final ThemeMode? themeMode;
+  final Future<void> Function(ThemeMode)? onThemeModeChanged;
+  final String? themePreferenceError;
   final ProfilePhoto? profilePhoto;
   final ValueChanged<ProfilePhoto> onProfilePhotoChanged;
 
@@ -38,10 +46,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _isLoadingStats = true;
   bool _isLoggingOut = false;
 
+  ThemeMode get _selectedThemeMode =>
+      widget.themeMode ??
+      (widget.isDarkMode ? ThemeMode.dark : ThemeMode.light);
+
   @override
   void initState() {
     super.initState();
     _loadStats();
+  }
+
+  @override
+  void didUpdateWidget(covariant ProfileScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.user.name != widget.user.name) {
+      _name = widget.user.name.trim();
+    }
   }
 
   Future<void> _loadStats() async {
@@ -60,37 +80,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _editProfile() async {
-    final controller = TextEditingController(text: _name);
-    final updatedName = await showDialog<String>(
+    final updatedUser = await showDialog<AppUser>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Edit profile'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 80,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(labelText: 'Display name'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const Text('Save'),
-          ),
-        ],
+      builder: (context) => _EditProfileDialog(
+        initialName: _name,
+        onSave: widget.onUpdateProfile,
       ),
     );
-    controller.dispose();
 
-    if (updatedName == null || updatedName.isEmpty || !mounted) return;
-    setState(() => _name = updatedName);
-    _showMessage(
-      'Name updated for this session. It is not synced to your account.',
-    );
+    if (updatedUser == null || !mounted) return;
+    setState(() => _name = updatedUser.name);
+    _showMessage('Profile updated.');
   }
 
   Future<void> _changeProfilePicture() async {
@@ -118,6 +118,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  int? get _exerciseCount {
+    final sessions = _sessions;
+    if (sessions == null) return null;
+    return sessions
+        .expand((session) => session.entries)
+        .map((entry) => entry.exerciseName.trim().toLowerCase())
+        .where((name) => name.isNotEmpty)
+        .toSet()
+        .length;
+  }
+
   Future<void> _confirmLogout() async {
     final shouldLogout = await showDialog<bool>(
       context: context,
@@ -142,6 +153,63 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
     if (shouldLogout == true && mounted) await _logout();
   }
+
+  Future<void> _chooseThemeMode() async {
+    final mode = await showModalBottomSheet<ThemeMode>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: RadioGroup<ThemeMode>(
+          groupValue: _selectedThemeMode,
+          onChanged: (value) => Navigator.pop(context, value),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Appearance',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+              ),
+              for (final option in ThemeMode.values)
+                RadioListTile<ThemeMode>(
+                  value: option,
+                  title: Text(_themeModeLabel(option)),
+                  secondary: Icon(_themeModeIcon(option)),
+                ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (mode == null || !mounted) return;
+    try {
+      final onThemeModeChanged = widget.onThemeModeChanged;
+      if (onThemeModeChanged != null) {
+        await onThemeModeChanged(mode);
+      } else {
+        widget.onThemeChanged(mode == ThemeMode.dark);
+      }
+    } on PlatformException {
+      if (mounted) _showMessage('Appearance preference could not be saved.');
+    }
+  }
+
+  String _themeModeLabel(ThemeMode mode) => switch (mode) {
+    ThemeMode.system => 'System default',
+    ThemeMode.light => 'Light',
+    ThemeMode.dark => 'Dark',
+  };
+
+  IconData _themeModeIcon(ThemeMode mode) => switch (mode) {
+    ThemeMode.system => Icons.settings_suggest_outlined,
+    ThemeMode.light => Icons.light_mode_outlined,
+    ThemeMode.dark => Icons.dark_mode_outlined,
+  };
 
   Future<void> _logout() async {
     setState(() => _isLoggingOut = true);
@@ -181,7 +249,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final colors = Theme.of(context).colorScheme;
 
     return Scaffold(
-      backgroundColor: colors.surface,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(22, 18, 22, 32),
@@ -223,6 +291,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             else
               _StatsRow(
                 workoutCount: sessions!.length,
+                exerciseCount: _exerciseCount!,
                 trainingVolumeKg: showVolume ? _trainingVolumeKg : null,
               ),
             const SizedBox(height: 30),
@@ -231,7 +300,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             _SettingsTile(
               icon: Icons.person_outline_rounded,
               title: 'Edit profile',
-              subtitle: 'Update your display name',
+              subtitle: 'Update your account name',
               onTap: _editProfile,
             ),
             _SettingsTile(
@@ -249,17 +318,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
             const _SectionTitle(title: 'Preferences'),
             const SizedBox(height: 9),
             _SettingsTile(
-              icon: widget.isDarkMode
-                  ? Icons.dark_mode_outlined
-                  : Icons.light_mode_outlined,
+              icon: _themeModeIcon(_selectedThemeMode),
               title: 'Appearance',
-              subtitle: widget.isDarkMode ? 'Dark theme' : 'Light theme',
-              trailing: Switch.adaptive(
-                value: widget.isDarkMode,
-                activeThumbColor: colors.primary,
-                onChanged: widget.onThemeChanged,
+              subtitle: _themeModeLabel(_selectedThemeMode),
+              trailing: Icon(
+                Icons.chevron_right_rounded,
+                color: colors.onSurfaceVariant,
               ),
+              onTap: _chooseThemeMode,
             ),
+            if (widget.themePreferenceError case final error?) ...[
+              const SizedBox(height: 8),
+              Text(error, style: TextStyle(color: colors.error, fontSize: 12)),
+            ],
             const SizedBox(height: 20),
             const _SectionTitle(title: 'About'),
             const SizedBox(height: 9),
@@ -333,7 +404,7 @@ class _ProfileHeader extends StatelessWidget {
   final String name;
   final String email;
   final ProfilePhoto? profilePhoto;
-  final VoidCallback onEdit;
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -373,6 +444,91 @@ class _ProfileHeader extends StatelessWidget {
             'Edit profile',
             style: TextStyle(fontWeight: FontWeight.w700),
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _EditProfileDialog extends StatefulWidget {
+  const _EditProfileDialog({required this.initialName, required this.onSave});
+
+  final String initialName;
+  final Future<AppUser> Function(String name) onSave;
+
+  @override
+  State<_EditProfileDialog> createState() => _EditProfileDialogState();
+}
+
+class _EditProfileDialogState extends State<_EditProfileDialog> {
+  late final _controller = TextEditingController(text: widget.initialName);
+  String? _error;
+  bool _isSaving = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final name = _controller.text.trim();
+    if (_isSaving) return;
+    if (name.isEmpty) {
+      setState(() => _error = 'Display name cannot be empty.');
+      return;
+    }
+
+    setState(() {
+      _isSaving = true;
+      _error = null;
+    });
+    try {
+      final user = await widget.onSave(name);
+      if (mounted) Navigator.pop(context, user);
+    } on AuthApiException catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = error.message;
+          _isSaving = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Edit profile'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        maxLength: 80,
+        textCapitalization: TextCapitalization.words,
+        textInputAction: TextInputAction.done,
+        decoration: InputDecoration(
+          labelText: 'Display name',
+          errorText: _error,
+        ),
+        onSubmitted: (_) => _save(),
+        onChanged: (_) {
+          if (_error != null) setState(() => _error = null);
+        },
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isSaving ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _isSaving ? null : _save,
+          child: _isSaving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Save'),
         ),
       ],
     );
@@ -491,9 +647,14 @@ class _SectionTitle extends StatelessWidget {
 }
 
 class _StatsRow extends StatelessWidget {
-  const _StatsRow({required this.workoutCount, this.trainingVolumeKg});
+  const _StatsRow({
+    required this.workoutCount,
+    required this.exerciseCount,
+    this.trainingVolumeKg,
+  });
 
   final int workoutCount;
+  final int exerciseCount;
   final double? trainingVolumeKg;
 
   @override
@@ -501,7 +662,7 @@ class _StatsRow extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final stats = [
       _TrainingStat(value: '$workoutCount', label: 'Workouts'),
-      _TrainingStat(value: '$workoutCount', label: 'Training sessions'),
+      _TrainingStat(value: '$exerciseCount', label: 'Exercises'),
       if (trainingVolumeKg != null)
         _TrainingStat(
           value: _formatVolume(trainingVolumeKg!),
